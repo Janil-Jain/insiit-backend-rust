@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use crate::auth::{email_from_token, verify_and_execute};
 use crate::schemas::admin_schemas::AdminPermission;
 use crate::schemas::announcements_schemas::{AnnouncementEntry, AnnouncementRequest};
+use crate::schemas::push_schemas;
 use crate::{AppState, utils::save_image};
 
 pub fn get_routes() -> Router<AppState> {
@@ -201,6 +202,16 @@ async fn add_announcement(
     .await
     {
         Ok(announcement) => {
+            if let Err(e) = push_schemas::enqueue_announcement(
+                &state.pool,
+                announcement.id,
+                &announcement.title,
+                &announcement.description,
+            )
+            .await
+            {
+                log::error!("Announcement: Couldn't queue notification: {e}");
+            }
             log::info!("Announcement: Added item announcement_entry");
             Ok(Json(announcement))
         }
