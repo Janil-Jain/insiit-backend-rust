@@ -202,14 +202,7 @@ async fn add_announcement(
     .await
     {
         Ok(announcement) => {
-            if let Err(e) = push_schemas::enqueue_announcement(
-                &state.pool,
-                announcement.id,
-                &announcement.title,
-                &announcement.description,
-            )
-            .await
-            {
+            if let Err(e) = push_schemas::enqueue_announcement(&state.pool, announcement.id).await {
                 log::error!("Announcement: Couldn't queue notification: {e}");
             }
             log::info!("Announcement: Added item announcement_entry");

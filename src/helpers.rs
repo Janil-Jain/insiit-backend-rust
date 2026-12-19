@@ -51,7 +51,8 @@ pub async fn initialize_database(pool: &PgPool) -> Result<(), String> {
     Ok(())
 }
 
-// Handlers queue rows in event_push_jobs / broadcast_push_jobs; this loop delivers them, so FCM never holds up a request.
+// Handlers only queue rows in event_push_jobs and announcement_push_jobs; this loop delivers
+// both through one FCM sender, so FCM never holds up a request.
 pub async fn run_notification_worker(pool: PgPool, notifier: Notifier) {
     loop {
         if let Err(e) = deliver_due_notifications(&pool, &notifier).await {
@@ -77,39 +78,6 @@ async fn deliver_due_notifications(pool: &PgPool, notifier: &Notifier) -> Result
             Err(SendError::Transient(e)) => {
                 log::warn!("Notifications: Delivery failed, will retry: {e}");
                 push_schemas::record_failed_attempt(pool, &job).await
-            }
-        };
-        if let Err(e) = result {
-            return Err(e);
-        }
-    }
-
-    // Announcement broadcasts (same reminders_enabled opt-in as 10-min event reminders).
-    let broadcasts = match push_schemas::due_broadcast_jobs(pool, NOTIFICATION_BATCH_SIZE).await {
-        Ok(jobs) => jobs,
-        Err(e) => return Err(e),
-    };
-    for job in broadcasts {
-        // Reuse existing FCM send path via a synthetic PushJob (title/body handle kind = announcement).
-        // event_name holds "title\u{1f}body" so PushJob title/body can split for FCM.
-        let as_push = push_schemas::PushJob {
-            event_id: job.ref_id.unwrap_or(0),
-            user_email: job.user_email.clone(),
-            device_id: job.device_id.clone(),
-            kind: String::from("announcement"),
-            token: job.token.clone(),
-            event_name: format!("{}\u{1f}{}", job.title, job.body),
-            start_datetime: time::OffsetDateTime::now_utc(),
-        };
-        let result = match notifier.send(&as_push).await {
-            Ok(()) => push_schemas::mark_broadcast_sent(pool, &job).await,
-            Err(SendError::UnknownDevice) => {
-                log::info!("Notifications: Forgetting device FCM no longer recognises");
-                push_schemas::remove_device(pool, &job.user_email, &job.device_id).await
-            }
-            Err(SendError::Transient(e)) => {
-                log::warn!("Notifications: Broadcast delivery failed, will retry: {e}");
-                push_schemas::record_broadcast_failed_attempt(pool, &job).await
             }
         };
         if let Err(e) = result {

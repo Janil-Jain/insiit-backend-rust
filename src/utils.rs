@@ -79,6 +79,12 @@ impl Notifier {
             }
             Err(e) => return Err(SendError::Transient(format!("{e}"))),
         };
+        // The app opens the matching screen from this data when the notification is tapped.
+        let data = if job.is_announcement() {
+            json!({ "kind": "announcement", "announcement_id": job.event_id.to_string() })
+        } else {
+            json!({ "event_id": job.event_id.to_string() })
+        };
         let response = match self
             .client
             .post(format!(
@@ -90,7 +96,7 @@ impl Notifier {
                 "message": {
                     "token": job.token,
                     "notification": { "title": job.title(), "body": job.body() },
-                    "data": { "event_id": job.event_id.to_string() },
+                    "data": data,
                     "android": { "notification": { "channel_id": "events_announcements" } }
                 }
             }))
